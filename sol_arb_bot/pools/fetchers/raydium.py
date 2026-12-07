@@ -1,0 +1,51 @@
+import os
+
+from dotenv import load_dotenv
+
+from .base import BaseDexFetcher, register_dex
+
+load_dotenv()  # Load environment variables from .env file
+min_tvl = float(os.getenv("MIN_TVL", 5000))  # Default
+min_volume_24h = float(os.getenv("MIN_VOLUME_24H", 0))  # Default
+
+
+@register_dex("RAYDIUM")
+class RaydiumFetcher(BaseDexFetcher):
+    dex_name = "RAYDIUM"
+    api_url = "https://api-v3.raydium.io/pools/info/list"
+
+    def fetch_pools(self):
+        payload = self.get_json(
+            {
+                "poolType": "all",
+                "poolSortField": "liquidity",
+                "sortType": "desc",
+                "pageSize": 1000,
+                "page": 1,
+            }
+        )
+        results = []
+        if payload.get("success"):
+            for item in payload.get("data", {}).get("data", []):
+                mint_a = item.get("mintA", {})
+                mint_b = item.get("mintB", {})
+                tvl = float(item.get("tvl") or 0.0)
+                volume_24h = float(item.get("day", {}).get("volume") or 0.0)
+                if (
+                    tvl < min_tvl or volume_24h < min_volume_24h
+                ):  # Filter out pools with TVL less than $5,000 and 24h volume less than $0
+                    continue
+                results.append(
+                    {
+                        "dex": self.dex_name,
+                        "pool_address": item["id"],
+                        "pair_name": f"{mint_a.get('symbol', '?')}/{mint_b.get('symbol', '?')}",
+                        "token_a_mint": mint_a.get("address", ""),
+                        "token_b_mint": mint_b.get("address", ""),
+                        "price": float(item.get("price") or 0.0),
+                        "tvl": tvl,
+                        "volume_24h": volume_24h,
+                        "fee_bps": (float(item.get("feeRate")) * 100),
+                    }
+                )
+        return results

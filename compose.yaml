@@ -1,0 +1,22 @@
+services:
+  app:
+    build:
+      context: .
+    image: sol-arb-bot:local
+    environment:
+      MIN_TVL: ${MIN_TVL:-5000}
+      MIN_VOLUME_24H: ${MIN_VOLUME_24H:-0}
+      WSOL_MINT: ${WSOL_MINT:-So11111111111111111111111111111111111111112}
+      SOLANA_RPC_URL: http://surfpool:8899
+      WALLET_PUBLIC_KEY: ${WALLET_PUBLIC_KEY:-}
+    ports:
+      - "8000:8000"
+    depends_on:
+      - surfpool
+
+  surfpool:
+    image: surfpool/surfpool
+    ports:
+      - "127.0.0.1:8899:8899"
+      - "127.0.0.1:8900:8900"
+      - "127.0.0.1:18488:18488"
