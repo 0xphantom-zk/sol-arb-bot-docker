@@ -1,5 +1,10 @@
 services:
   app:
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./sol_arb_bot
+          target: /app/sol_arb_bot
     build:
       context: .
     image: sol-arb-bot:local
