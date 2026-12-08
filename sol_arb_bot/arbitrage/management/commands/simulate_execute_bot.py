@@ -10,7 +10,11 @@ from dotenv import load_dotenv
 from arbitrage.services.dex_builders import SwapHop
 from arbitrage.services.init_setup import prepare_simulation_params
 from arbitrage.services.jito_bundle import evaluate_and_execute_route
-from arbitrage.services.routes import find_three_hop_routes, find_two_hop_routes
+from arbitrage.services.routes import (
+    find_three_hop_routes,
+    find_two_hop_routes,
+    quote_route,
+)
 from arbitrage.services.simulate_execute import simulate_arb_route
 
 
@@ -50,6 +54,12 @@ class Command(BaseCommand):
         parser.add_argument("--interval", type=float, default=20)
         parser.add_argument("--limit", type=int, default=10)
         parser.add_argument(
+            "--trade-size-lamports",
+            type=int,
+            default=int(os.getenv("TRADE_SIZE_LAMPORTS", "100000000")),
+            help="Input size per route in lamports (default: 0.1 SOL).",
+        )
+        parser.add_argument(
             "--min-net-profit-lamports",
             type=int,
             default=int(os.getenv("MIN_NET_PROFIT_LAMPORTS", "10000")),
@@ -75,6 +85,8 @@ class Command(BaseCommand):
             raise CommandError("BOT_PRIVATE_KEY_BASE58 must be set.")
         if options["interval"] <= 0 or options["limit"] <= 0:
             raise CommandError("--interval and --limit must be positive.")
+        if options["trade_size_lamports"] <= 0:
+            raise CommandError("--trade-size-lamports must be positive.")
         if options["min_net_profit_lamports"] < 0:
             raise CommandError("--min-net-profit-lamports cannot be negative.")
         if not 0 <= options["tip_share_bps"] <= 10_000:
@@ -104,6 +116,11 @@ class Command(BaseCommand):
                     once=options["once"],
                     interval=options["interval"],
                     limit=options["limit"],
+                    trade_size_lamports=options["trade_size_lamports"],
+                    quote_service_url=(
+                        os.getenv("QUOTE_SERVICE_URL", "").strip()
+                        or "http://127.0.0.1:8090"
+                    ).rstrip("/"),
                     live_enabled=live_enabled,
                     min_net_profit_lamports=options["min_net_profit_lamports"],
                     tip_share_bps=options["tip_share_bps"],
@@ -122,15 +139,40 @@ class Command(BaseCommand):
         once: bool,
         interval: float,
         limit: int,
+        trade_size_lamports: int,
+        quote_service_url: str,
         live_enabled: bool,
         min_net_profit_lamports: int,
         tip_share_bps: int,
         max_tip_lamports: int,
     ) -> None:
-        http_client = httpx.AsyncClient(timeout=2.5) if live_enabled else None
+        quote_http_client = httpx.AsyncClient(timeout=30.0)
+        execution_http_client = (
+            httpx.AsyncClient(timeout=2.5) if live_enabled else None
+        )
         try:
             while True:
-                routes = await _find_candidate_routes(limit)
+                candidates = await _find_candidate_routes(limit * 3)
+                routes = []
+                for candidate in candidates:
+                    try:
+                        route = await quote_route(
+                            candidate,
+                            http_client=quote_http_client,
+                            quote_service_url=quote_service_url,
+                            trade_size_lamports=trade_size_lamports,
+                        )
+                    except (httpx.HTTPError, ValueError) as exc:
+                        self.stderr.write(
+                            f"Skipping route after quote failure: {exc}"
+                        )
+                        continue
+                    routes.append(route)
+                routes.sort(
+                    key=lambda route: route["difference"],
+                    reverse=True,
+                )
+                routes = routes[:limit]
                 if not routes:
                     self.stdout.write("No candidate routes found.")
                 else:
@@ -161,13 +203,13 @@ class Command(BaseCommand):
                             if not live_enabled or not result.get("profitable"):
                                 continue
 
-                            if http_client is None:
+                            if execution_http_client is None:
                                 raise RuntimeError(
                                     "HTTP client is unavailable for live execution."
                                 )
                             execution = await evaluate_and_execute_route(
                                 rpc_client=params["client"],
-                                http_client=http_client,
+                                http_client=execution_http_client,
                                 payer=params["payer"],
                                 hops=swap_hops,
                                 wsol_ata=params["wsol_ata"],
@@ -192,5 +234,6 @@ class Command(BaseCommand):
                     return
                 await asyncio.sleep(interval)
         finally:
-            if http_client is not None:
-                await http_client.aclose()
+            await quote_http_client.aclose()
+            if execution_http_client is not None:
+                await execution_http_client.aclose()

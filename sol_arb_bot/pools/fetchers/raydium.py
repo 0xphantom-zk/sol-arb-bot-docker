@@ -46,6 +46,7 @@ class RaydiumFetcher(BaseDexFetcher):
                         "tvl": tvl,
                         "volume_24h": volume_24h,
                         "fee_bps": (float(item.get("feeRate")) * 100),
+                        "raw_json": item,
                     }
                 )
         return results

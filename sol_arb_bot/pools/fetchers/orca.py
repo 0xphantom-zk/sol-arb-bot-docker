@@ -46,6 +46,7 @@ class OrcaFetcher(BaseDexFetcher):
                     "tvl": tvl,
                     "volume_24h": volume_24h,
                     "fee_bps": (item.get("feeRate")) / 10000,
+                    "raw_json": item,
                 }
             )
         return results

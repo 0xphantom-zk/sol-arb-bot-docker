@@ -34,6 +34,7 @@ class Command(BaseCommand):
                                         "tvl": item["tvl"],
                                         "volume_24h": item["volume_24h"],
                                         "fee_bps": item["fee_bps"],
+                                        "raw_json": item["raw_json"],
                                     },
                                 )
                                 saved += 1

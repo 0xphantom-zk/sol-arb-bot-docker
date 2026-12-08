@@ -53,6 +53,7 @@ class MeteoraFetcher(BaseDexFetcher):
                     "tvl": tvl,
                     "volume_24h": float(vol_24h or 0.0),
                     "fee_bps": (float(fee_bps)) if fee_bps is not None else 0,
+                    "raw_json": item,
                 }
             )
         return results

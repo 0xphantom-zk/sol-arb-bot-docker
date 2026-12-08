@@ -1,7 +1,9 @@
 import base64
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import httpx
 from django.test import SimpleTestCase
 from solders.hash import Hash
 from solders.instruction import AccountMeta, Instruction
@@ -11,6 +13,7 @@ from spl.token.constants import WRAPPED_SOL_MINT
 
 from arbitrage.services.dex_builders import SwapHop
 from arbitrage.services.init_setup import ALT_META_SIZE, parse_lookup_table
+from arbitrage.services.routes import quote_route
 from arbitrage.services.simulate_execute import simulate_arb_route
 from arbitrage.management.commands.simulate_execute_bot import _route_swap_hops
 from django.core.management.base import CommandError
@@ -121,3 +124,64 @@ class RouteCommandInputTests(SimpleTestCase):
         )
 
         self.assertEqual(_route_swap_hops({"swap_hops": [hop]}), [hop])
+
+
+class RouteQuoteTests(SimpleTestCase):
+    async def test_quotes_hops_sequentially_and_builds_swap_hops(self):
+        middle_mint = Pubkey.new_unique()
+        first_pool = SimpleNamespace(
+            dex="ORCA",
+            pool_address=str(Pubkey.new_unique()),
+            token_a_mint=str(WRAPPED_SOL_MINT),
+            token_b_mint=str(middle_mint),
+            raw_json={},
+        )
+        second_pool = SimpleNamespace(
+            dex="RAYDIUM",
+            pool_address=str(Pubkey.new_unique()),
+            token_a_mint=str(middle_mint),
+            token_b_mint=str(WRAPPED_SOL_MINT),
+            raw_json={"pooltype": ["Cpmm"]},
+        )
+        requests = []
+
+        async def handler(request):
+            payload = json.loads(request.content)
+            requests.append(payload)
+            amount_out = "90" if payload["dex"] == "orca" else "120"
+            return httpx.Response(
+                200,
+                json={
+                    "amount_out": amount_out,
+                    "pool_accounts": {
+                        "tick_array_0": str(Pubkey.new_unique()),
+                        "a_to_b": True,
+                    },
+                },
+            )
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            route = await quote_route(
+                {
+                    "start_mint": str(WRAPPED_SOL_MINT),
+                    "end_mint": str(WRAPPED_SOL_MINT),
+                    "pools": [first_pool, second_pool],
+                },
+                http_client=client,
+                quote_service_url="http://quote:8090",
+                trade_size_lamports=100,
+            )
+        finally:
+            await client.aclose()
+
+        self.assertEqual([request["amount_in"] for request in requests], ["100", "90"])
+        self.assertEqual(
+            [request["dex"] for request in requests],
+            ["orca", "raydium_cpmm"],
+        )
+        self.assertEqual([hop.quoted_amount_in for hop in route["swap_hops"]], [100, 90])
+        self.assertEqual([hop.quoted_amount_out for hop in route["swap_hops"]], [90, 120])
+        self.assertIsInstance(route["swap_hops"][0].pool_accounts["tick_array_0"], Pubkey)
+        self.assertIs(route["swap_hops"][0].pool_accounts["a_to_b"], True)
+        self.assertEqual(route["difference"], 20)

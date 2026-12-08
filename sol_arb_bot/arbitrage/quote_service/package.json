@@ -1,0 +1,20 @@
+{
+  "name": "sol-arb-quote-service",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check quotes/common.js && node --check quotes/meteora.js && node --check quotes/orca.js && node --check quotes/raydium_common.js && node --check quotes/raydium_clmm.js && node --check quotes/raydium_cpmm.js",
+    "test": "node --test tests/quotes.test.js"
+  },
+  "dependencies": {
+    "@coral-xyz/anchor": "0.32.1",
+    "@meteora-ag/dlmm": "1.9.14",
+    "@orca-so/common-sdk": "0.7.1",
+    "@orca-so/whirlpools-sdk": "0.22.0",
+    "@raydium-io/raydium-sdk-v2": "0.2.88-alpha",
+    "@solana/spl-token": "0.4.14",
+    "@solana/web3.js": "1.98.4",
+    "bn.js": "5.2.5"
+  }
+}

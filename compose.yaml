@@ -13,9 +13,23 @@ services:
       MIN_VOLUME_24H: ${MIN_VOLUME_24H:-0}
       WSOL_MINT: ${WSOL_MINT:-So11111111111111111111111111111111111111112}
       SOLANA_RPC_URL: http://surfpool:8899
+      QUOTE_SERVICE_URL: http://quote:8090
+      TRADE_SIZE_LAMPORTS: ${TRADE_SIZE_LAMPORTS:-100000000}
       WALLET_PUBLIC_KEY: ${WALLET_PUBLIC_KEY:-}
+      BOT_PRIVATE_KEY_BASE58: ${BOT_PRIVATE_KEY_BASE58:-}
     ports:
       - "8000:8000"
+      - "127.0.0.1:5678:5678"
+    depends_on:
+      - surfpool
+      - quote
+
+  quote:
+    build:
+      context: ./sol_arb_bot/arbitrage/quote_service
+    environment:
+      SOLANA_RPC_URL: http://surfpool:8899
+      PORT: 8090
     depends_on:
       - surfpool
 
